@@ -152,7 +152,8 @@ jobs:
             -e "s|@@SHA256_X86_64_APPLE_DARWIN@@|$(sha x86_64-apple-darwin)|g" \
             -e "s|@@SHA256_AARCH64_UNKNOWN_LINUX_MUSL@@|$(sha aarch64-unknown-linux-musl)|g" \
             -e "s|@@SHA256_X86_64_UNKNOWN_LINUX_MUSL@@|$(sha x86_64-unknown-linux-musl)|g" \
-            packaging/homebrew/roam.rb > formula/roam.rb
+            packaging/homebrew/roam.rb \
+            | sed -e '1,/^class /{/^#/d;}' > formula/roam.rb   # drop the template's notes
           # Placeholders may remain only in comments.
           if grep -v '^[[:space:]]*#' formula/roam.rb | grep -q '@@'; then
             echo "::error::unfilled placeholder in formula/roam.rb"; exit 1
