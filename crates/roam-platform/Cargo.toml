@@ -1,0 +1,21 @@
+[package]
+name = "roam-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+roam-core = { path = "../roam-core" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Exposes `roam_platform::fake::{FakePlatform, FakeRunner}` for other crates' tests.
+fake = []
+
+[[example]]
+name = "power"
+
+[[example]]
+name = "notify"

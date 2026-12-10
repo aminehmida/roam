@@ -1,0 +1,5 @@
+# git has no profile variable: the identity file is wired through
+# includeIf "gitdir:<context>/" blocks in a file roam manages (DESIGN.md §9).
+[tool.git]
+binary = "git"
+sync   = ["config"]                   # the identity file

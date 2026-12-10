@@ -1,0 +1,9 @@
+[tool.aws]
+binary       = "aws"
+env          = { AWS_CONFIG_FILE = "{home}/config", AWS_SHARED_CREDENTIALS_FILE = "{home}/credentials" }
+default_home = "~/.aws"
+sync         = ["config"]
+secret       = ["credentials"]
+cache        = ["sso/cache/", "cli/cache/"]
+login        = "aws configure"
+check        = "aws sts get-caller-identity"

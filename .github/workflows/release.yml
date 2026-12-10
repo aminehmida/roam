@@ -1,0 +1,180 @@
+name: Release
+
+# Push a tag such as v0.1.0 to build the binaries and create the GitHub release.
+# The tag must match the version of crates/roam-cli (workspace version).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Smaller release binaries without touching Cargo.toml.
+  CARGO_PROFILE_RELEASE_LTO: "thin"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+  CARGO_PROFILE_RELEASE_STRIP: "symbols"
+
+jobs:
+  version:
+    name: check tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - id: v
+        name: tag matches the crate version
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          crate_version="$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "roam-cli") | .version')"
+          if [ "$tag_version" != "$crate_version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match roam-cli version $crate_version"
+            exit 1
+          fi
+          echo "version=$tag_version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build ${{ matrix.target }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            allow_failure: false
+          # Cross-compiled on the Apple silicon runner.
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            allow_failure: false
+          # Static Linux builds, each on a runner of its own architecture.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            allow_failure: false
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            allow_failure: false
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.allow_failure }}
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.version.outputs.version }}
+      # macOS builds must carry roam.app (notifications); build.rs ignores it
+      # for other targets.
+      ROAM_REQUIRE_NOTIFIER: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: build
+        run: cargo build --release --locked --target "$TARGET" --bin roam
+      - name: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          name="roam-${VERSION}-${TARGET}"
+          mkdir -p "dist/$name"
+          cp "target/$TARGET/release/roam" "dist/$name/"
+          cp README.md "dist/$name/"
+          for f in LICENSE*; do cp "$f" "dist/$name/"; done
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+          cat "dist/$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: check the required binaries are there
+        run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin \
+              x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            f="dist/roam-${VERSION}-${target}.tar.gz"
+            test -f "$f" || { echo "::error::missing $f"; exit 1; }
+            (cd dist && shasum -a 256 -c "$(basename "$f").sha256")
+          done
+          ls -l dist
+      # Fills packaging/homebrew/roam.rb with this release's version, URLs and
+      # checksums. It is attached to the release as roam.rb, where the tap
+      # (aminehmida/homebrew-tap) picks it up.
+      - name: render Homebrew formula
+        run: |
+          set -euo pipefail
+          sha() {
+            f="dist/roam-${VERSION}-$1.tar.gz.sha256"
+            if [ -f "$f" ]; then cut -d' ' -f1 "$f"; else echo "@@SHA256_MISSING@@"; fi
+          }
+          mkdir -p formula
+          sed \
+            -e "s|@@VERSION@@|${VERSION}|g" \
+            -e "s|@@REPO@@|${GITHUB_REPOSITORY}|g" \
+            -e "s|@@SHA256_AARCH64_APPLE_DARWIN@@|$(sha aarch64-apple-darwin)|g" \
+            -e "s|@@SHA256_X86_64_APPLE_DARWIN@@|$(sha x86_64-apple-darwin)|g" \
+            -e "s|@@SHA256_AARCH64_UNKNOWN_LINUX_MUSL@@|$(sha aarch64-unknown-linux-musl)|g" \
+            -e "s|@@SHA256_X86_64_UNKNOWN_LINUX_MUSL@@|$(sha x86_64-unknown-linux-musl)|g" \
+            packaging/homebrew/roam.rb > formula/roam.rb
+          # Placeholders may remain only in comments.
+          if grep -v '^[[:space:]]*#' formula/roam.rb | grep -q '@@'; then
+            echo "::error::unfilled placeholder in formula/roam.rb"; exit 1
+          fi
+          ruby -c formula/roam.rb
+      - name: create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 0.x versions and versions with a suffix (0.1.0-rc.1) are pre-releases.
+          prerelease=""
+          case "$VERSION" in 0.*|*-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* formula/roam.rb \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "roam $VERSION" \
+            --generate-notes \
+            --verify-tag \
+            $prerelease
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: homebrew-formula
+          path: formula/roam.rb
+          if-no-files-found: error

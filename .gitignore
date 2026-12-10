@@ -1,0 +1,6 @@
+/target
+/e2e/logs
+# Notes from testing on the author's own machines.
+/docs/real-machine-test.md
+/docs/real-machine-findings.md
+.DS_Store

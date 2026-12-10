@@ -1,0 +1,17 @@
+# Checks that fail because of a bug in roam, not in the harness.
+# Format: <scenario>/<check name> | <why, with the report entry>
+# A listed check that fails is "xfail" and does not fail the run; one that
+# passes is "XPASS": remove its line once the bug is fixed (entries marked
+# "Timing-dependent" are races and may XPASS on some runs). run.sh --strict
+# counts xfail and XPASS as failures.
+#
+# Fixed and removed, each confirmed by an e2e run on 2026-12-04:
+# BUG-1 setup on Linux, BUG-2 handoff record, BUG-3 temp files, BUG-6
+# state-file churn (run 12:11); BUG-7 conflict copies never handled and
+# BUG-4 git bookkeeping conflicts (run 12:49); BUG-5 / BUG-8 a ref
+# reported in sync before its objects (scenario 06 run 5 times after the
+# gitrefs.rs fix: the race happened in 4, no sample said in sync);
+# BUG-9 handoff record written with pre-handoff need_items (scenario 05
+# failed 3 times out of 6 before the fix, clean 4 out of 4 after).
+#
+# No known failures are listed.

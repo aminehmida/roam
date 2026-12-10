@@ -1,0 +1,36 @@
+#!/bin/bash
+# Stand-in for Codex: writes a rollout in Codex's on-disk shape
+# (${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl,
+# a session_meta line then event_msg lines) with synthetic content, and logs
+# how it was launched to ~/.e2e/agent-calls.jsonl.
+#   codex --version | codex [resume ID] [TEXT]
+set -eu
+case "${1:-}" in
+  --version) echo "codex-cli 0.99.0"; exit 0 ;;
+  login) echo "Not logged in (stand-in)"; exit 1 ;;
+esac
+argv_all="$*"
+session=""
+if [ "${1:-}" = resume ]; then session=$2; shift 2; fi
+prompt=${1:-continue}
+home=${CODEX_HOME:-$HOME/.codex}
+cwd=$(pwd -P)
+ts() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+if [ -n "$session" ]; then
+  file=$(find "$home/sessions" -name "rollout-*-$session.jsonl" 2>/dev/null | head -n1)
+fi
+if [ -z "$session" ] || [ -z "${file:-}" ]; then
+  session=${session:-$(cat /proc/sys/kernel/random/uuid)}
+  day=$(date -u +%Y/%m/%d)
+  mkdir -p "$home/sessions/$day"
+  file="$home/sessions/$day/rollout-$(date -u +%Y-%m-%dT%H-%M-%S)-$session.jsonl"
+  jq -cn --arg ts "$(ts)" --arg id "$session" --arg cwd "$cwd" \
+    '{timestamp:$ts,type:"session_meta",payload:{id:$id,timestamp:$ts,cwd:$cwd,originator:"codex_cli_rs",cli_version:"0.99.0"}}' >>"$file"
+fi
+jq -cn --arg ts "$(ts)" --arg t "$prompt" '{timestamp:$ts,type:"event_msg",payload:{type:"user_message",message:$t}}' >>"$file"
+jq -cn --arg ts "$(ts)" --arg t "stand-in reply to: $prompt" '{timestamp:$ts,type:"event_msg",payload:{type:"agent_message",message:$t}}' >>"$file"
+mkdir -p "$HOME/.e2e"
+jq -cn --arg cwd "$cwd" --arg session "$session" --arg file "$file" --arg argv "$argv_all" \
+  --arg CODEX_HOME "${CODEX_HOME:-}" \
+  '{agent:"codex",cwd:$cwd,session:$session,transcript:$file,argv:$argv,env:{CODEX_HOME:$CODEX_HOME}}' >>"$HOME/.e2e/agent-calls.jsonl"
+echo "session $session"

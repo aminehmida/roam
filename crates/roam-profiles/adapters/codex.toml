@@ -1,0 +1,15 @@
+[tool.codex]
+binary       = "codex"
+env          = { CODEX_HOME = "{home}" }
+default_home = "~/.codex"
+sync         = ["config.toml", "AGENTS.md"]
+state        = ["sessions/"]
+secret       = ["auth.json"]
+login        = "codex login"
+check        = "codex login status"
+
+[tool.codex.sessions]
+path   = "sessions/**/rollout-*.jsonl"
+id     = "uuid-in-filename"
+resume = "codex resume {id}"
+merge  = "latest"

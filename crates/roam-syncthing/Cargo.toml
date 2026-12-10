@@ -1,0 +1,16 @@
+[package]
+name = "roam-syncthing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+roam-core = { path = "../roam-core" }
+serde_json.workspace = true
+thiserror.workspace = true
+# Blocking HTTP only: the Syncthing GUI/REST address is plain HTTP on
+# localhost by default, so no TLS stack is compiled in.
+ureq = { version = "3", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true

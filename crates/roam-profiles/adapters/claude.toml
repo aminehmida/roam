@@ -1,0 +1,16 @@
+[tool.claude]
+binary       = "claude"
+env          = { CLAUDE_CONFIG_DIR = "{home}" }
+default_home = "~/.claude"
+sync         = ["settings.json", "CLAUDE.md", "skills/", "agents/", "commands/", "plans/"]
+state        = ["projects/", "file-history/"]
+secret       = [".credentials.json"]  # only used when the keychain is unavailable
+cache        = ["statsig/", "shell-snapshots/", "session-env/", "ide/", "debug/", "telemetry/", "*.lock"]
+login        = "claude auth login"
+check        = "claude auth status"
+
+[tool.claude.sessions]
+path   = "projects/*/*.jsonl"
+id     = "uuid-in-filename"
+resume = "claude --resume {id}"
+merge  = "jsonl-tree"

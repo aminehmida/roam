@@ -1,0 +1,8 @@
+[tool.gh]
+binary       = "gh"
+env          = { GH_CONFIG_DIR = "{home}" }
+default_home = "~/.config/gh"
+sync         = ["config.yml"]
+secret       = ["hosts.yml"]          # holds tokens when no keyring is used
+login        = "gh auth login"
+check        = "gh auth status"

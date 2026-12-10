@@ -1,0 +1,83 @@
+#!/bin/bash
+# Stand-in for Claude Code. No model, no account: it writes a transcript in
+# Claude Code's on-disk shape with synthetic content, and logs how it was
+# launched (argv, cwd, profile environment) to ~/.e2e/agent-calls.jsonl.
+#
+#   claude --version
+#   claude [-p|--print TEXT] [--resume ID]     one user/assistant turn
+#   claude auth status                         "not logged in" (exit 1)
+#
+# Transcript: ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<slug of cwd>/<id>.jsonl
+# Each line: {"parentUuid","isSidechain","userType","cwd","sessionId",
+# "version","gitBranch","type","message","uuid","timestamp"}; each entry's
+# parentUuid is the previous entry's uuid (a tree, as Claude Code writes it).
+set -eu
+VERSION="2.1.335"
+
+case "${1:-}" in
+  --version|-v) echo "$VERSION (Claude Code)"; exit 0 ;;
+  auth) echo "Not logged in (stand-in)"; exit 1 ;;
+esac
+
+argv_all="$*"
+prompt="continue"
+session=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p|--print) prompt=$2; shift 2 ;;
+    --resume|-r) session=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+new_session=0
+if [ -z "$session" ]; then
+  session=$(cat /proc/sys/kernel/random/uuid)
+  new_session=1
+fi
+
+config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+cwd=$(pwd -P)
+slug=$(printf '%s' "$cwd" | sed 's/[^A-Za-z0-9]/-/g')
+dir="$config/projects/$slug"
+file="$dir/$session.jsonl"
+mkdir -p "$dir"
+
+parent=null
+if [ -s "$file" ]; then
+  last=$(tail -n 1 "$file" | jq -r '.uuid // empty' 2>/dev/null || true)
+  [ -n "$last" ] && parent="\"$last\""
+fi
+branch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+now() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+
+entry() { # type parent-json uuid text
+  local role=$1 parent_json=$2 uuid=$3 text=$4 message
+  if [ "$role" = user ]; then
+    message=$(jq -cn --arg t "$text" '{role:"user",content:$t}')
+  else
+    message=$(jq -cn --arg t "$text" '{id:"msg_standin",type:"message",role:"assistant",model:"stand-in",content:[{type:"text",text:$t}]}')
+  fi
+  jq -cn --argjson parent "$parent_json" --arg cwd "$cwd" --arg sid "$session" \
+    --arg v "$VERSION" --arg b "$branch" --arg type "$role" --argjson m "$message" \
+    --arg u "$uuid" --arg ts "$(now)" \
+    '{parentUuid:$parent,isSidechain:false,userType:"external",cwd:$cwd,sessionId:$sid,version:$v,gitBranch:$b,type:$type,message:$m,uuid:$u,timestamp:$ts}'
+}
+
+u1=$(cat /proc/sys/kernel/random/uuid)
+u2=$(cat /proc/sys/kernel/random/uuid)
+{
+  entry user "$parent" "$u1" "$prompt"
+  entry assistant "\"$u1\"" "$u2" "stand-in reply to: $prompt"
+} >>"$file"
+
+mkdir -p "$HOME/.e2e"
+jq -cn --arg agent claude --arg cwd "$cwd" --arg session "$session" \
+  --arg file "$file" --argjson new "$new_session" \
+  --arg CLAUDE_CONFIG_DIR "${CLAUDE_CONFIG_DIR:-}" \
+  --arg GH_CONFIG_DIR "${GH_CONFIG_DIR:-}" --arg GLAB_CONFIG_DIR "${GLAB_CONFIG_DIR:-}" \
+  --arg GIT_OPTIONAL_LOCKS "${GIT_OPTIONAL_LOCKS:-}" \
+  --arg argv "$argv_all" \
+  '{agent:$agent,cwd:$cwd,session:$session,transcript:$file,new:($new==1),
+    env:{CLAUDE_CONFIG_DIR:$CLAUDE_CONFIG_DIR,GH_CONFIG_DIR:$GH_CONFIG_DIR,GLAB_CONFIG_DIR:$GLAB_CONFIG_DIR,GIT_OPTIONAL_LOCKS:$GIT_OPTIONAL_LOCKS},argv:$argv}' \
+  >>"$HOME/.e2e/agent-calls.jsonl"
+echo "session $session"

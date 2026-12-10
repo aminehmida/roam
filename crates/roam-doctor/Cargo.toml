@@ -1,0 +1,23 @@
+[package]
+name = "roam-doctor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+roam-core = { path = "../roam-core" }
+roam-profiles = { path = "../roam-profiles" }
+roam-reconcile = { path = "../roam-reconcile" }
+roam-conflicts = { path = "../roam-conflicts" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-width = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+roam-reconcile = { path = "../roam-reconcile", features = ["fake"] }
+
+[features]
+# Exposes `roam_doctor::fake` (FakePlatform, FakeRunner) for other crates' tests.
+fake = []

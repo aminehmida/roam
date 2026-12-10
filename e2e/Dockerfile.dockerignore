@@ -1,0 +1,8 @@
+# Build context is the repo root; only the workspace sources and the
+# machine scripts go in.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!e2e/machine/
+crates/**/target

@@ -1,0 +1,28 @@
+[package]
+name = "roam-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "roam"
+path = "src/main.rs"
+
+[dependencies]
+roam-core = { path = "../roam-core" }
+roam-syncthing = { path = "../roam-syncthing" }
+roam-profiles = { path = "../roam-profiles" }
+roam-conflicts = { path = "../roam-conflicts" }
+roam-reconcile = { path = "../roam-reconcile" }
+roam-platform = { path = "../roam-platform" }
+roam-daemon = { path = "../roam-daemon" }
+roam-agents = { path = "../roam-agents" }
+roam-doctor = { path = "../roam-doctor" }
+serde.workspace = true
+serde_json.workspace = true
+unicode-width = "0.2"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+roam-platform = { path = "../roam-platform", features = ["fake"] }

@@ -1,0 +1,14 @@
+#!/bin/bash
+# st-api <get|post|put|patch|delete> <path> [json-body]
+# Talks to this machine's Syncthing REST API with the key from config.xml.
+set -eu
+method=$(echo "$1" | tr '[:lower:]' '[:upper:]')
+path=$2
+body=${3:-}
+config="$HOME/.local/state/syncthing/config.xml"
+key=$(sed -n 's:.*<apikey>\(.*\)</apikey>.*:\1:p' "$config" | head -n1)
+args=(-fsS -X "$method" -H "X-API-Key: $key" --max-time 70)
+if [ -n "$body" ]; then
+  args+=(-H 'Content-Type: application/json' --data "$body")
+fi
+exec curl "${args[@]}" "http://127.0.0.1:8384$path"

@@ -1,0 +1,20 @@
+[package]
+name = "roam-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+roam-core = { path = "../roam-core" }
+roam-reconcile = { path = "../roam-reconcile" }
+roam-profiles = { path = "../roam-profiles" }
+roam-conflicts = { path = "../roam-conflicts" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# getpeereid/SO_PEERCRED, kill(pid, 0), signal handlers, localtime_r.
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+roam-reconcile = { path = "../roam-reconcile", features = ["fake"] }

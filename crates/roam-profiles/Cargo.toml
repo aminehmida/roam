@@ -1,0 +1,16 @@
+[package]
+name = "roam-profiles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+roam-core = { path = "../roam-core" }
+serde.workspace = true
+# preserve_order: editing .claude/settings.local.json must keep the user's key order.
+serde_json = { workspace = true, features = ["preserve_order"] }
+toml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

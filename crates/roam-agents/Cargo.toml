@@ -1,0 +1,17 @@
+[package]
+name = "roam-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+roam-core = { path = "../roam-core" }
+roam-profiles = { path = "../roam-profiles" }
+roam-reconcile = { path = "../roam-reconcile" }
+serde.workspace = true
+# preserve_order: editing a Claude settings file must keep the user's key order.
+serde_json = { workspace = true, features = ["preserve_order"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

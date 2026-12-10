@@ -1,0 +1,45 @@
+#!/bin/bash
+# claude-window <session-id>: stands in for a Claude Code window left open
+# on a session. Long-lived, like the agent process (roam's daemon forgets a
+# session once its agent's pid is gone). Runs roam's hooks the way Claude
+# Code does: `roam agent-hook claude <event>` with the hook JSON on stdin.
+#
+# Start it inside the context (e.g. `roam exec -- claude-window <id>`), so
+# CLAUDE_CONFIG_DIR is the profile. It runs session-start at once, then one
+# hook per line written to ~/.e2e/windows/<id>/in (user-prompt-submit, or
+# exit). Hook N's stdout+stderr goes to out.N and its exit code to code.N.
+set -u
+sid=$1
+w="$HOME/.e2e/windows/$sid"
+rm -rf "$w"
+mkdir -p "$w"
+mkfifo "$w/in"
+echo $$ >"$w/pid"
+cwd=$(pwd -P)
+config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+transcript=$(find "$config/projects" -name "$sid.jsonl" 2>/dev/null | head -n1)
+n=0
+
+hook() {
+  local event=$1 name
+  n=$((n + 1))
+  case "$event" in
+    session-start) name=SessionStart ;;
+    user-prompt-submit) name=UserPromptSubmit ;;
+    *) name=$event ;;
+  esac
+  jq -cn --arg sid "$sid" --arg t "$transcript" --arg cwd "$cwd" --arg name "$name" \
+    '{session_id:$sid, transcript_path:$t, cwd:$cwd, hook_event_name:$name,
+      source:"resume", prompt:"continue", permission_mode:"default"}' \
+    | roam agent-hook claude "$event" >"$w/out.$n.tmp" 2>&1
+  echo $? >"$w/code.$n"
+  mv "$w/out.$n.tmp" "$w/out.$n"
+}
+
+hook session-start
+while true; do
+  if read -r event <"$w/in"; then
+    [ "$event" = exit ] && break
+    [ -n "$event" ] && hook "$event"
+  fi
+done

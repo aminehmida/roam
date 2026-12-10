@@ -1,0 +1,32 @@
+# Machines for the roam end-to-end tests. Driven by e2e/run.sh; see README.md.
+# Every machine runs the same image with the same user (dev), home and layout.
+name: roam-e2e
+
+x-machine: &machine
+  image: roam-e2e-machine:latest
+  init: false            # the image's entrypoint is tini already
+  stop_grace_period: 5s
+  networks: [net]
+  labels:
+    dev.roam.e2e: "1"
+
+services:
+  laptop:
+    <<: *machine
+    container_name: roam-e2e-laptop
+    hostname: laptop
+  desktop:
+    <<: *machine
+    container_name: roam-e2e-desktop
+    hostname: desktop
+  spare:                 # the third machine, started only by scenario 10
+    <<: *machine
+    container_name: roam-e2e-spare
+    hostname: spare
+    profiles: [third]
+
+networks:
+  net:
+    name: roam-e2e-net
+    labels:
+      dev.roam.e2e: "1"

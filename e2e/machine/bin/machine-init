@@ -1,0 +1,60 @@
+#!/bin/bash
+# The machine's init, under tini (PID 1). Runs as `dev`.
+#
+# - Syncthing: generated once with global discovery, relays, NAT and usage
+#   reporting off; local (LAN broadcast) discovery on, as on a home network.
+# - roam daemon: run in the foreground once ~/.e2e/daemon.enabled exists
+#   (the harness creates it after `roam setup`, as launchd would start it).
+#   Every exit is recorded in ~/.e2e/daemon-exits, so a crash is never hidden
+#   by the restart.
+set -u
+E2E="$HOME/.e2e"
+STHOME="$HOME/.local/state/syncthing"
+mkdir -p "$E2E" "$STHOME"
+
+if [ ! -f "$STHOME/config.xml" ]; then
+  syncthing generate --home="$STHOME" --no-port-probing >"$E2E/syncthing-generate.log" 2>&1
+fi
+
+syncthing_loop() {
+  while true; do
+    syncthing serve --home="$STHOME" --no-browser --no-restart \
+      --gui-address=127.0.0.1:8384 >>"$E2E/syncthing.log" 2>&1
+    echo "$(date -u +%FT%TZ) syncthing exited $?" >>"$E2E/syncthing-exits"
+    sleep 1
+  done
+}
+
+daemon_loop() {
+  while true; do
+    if [ -f "$E2E/daemon.enabled" ] && [ -f "$HOME/.roam/local/machine" ]; then
+      mkdir -p "$HOME/.roam/local"
+      echo "$(date -u +%FT%TZ) starting roam daemon" >>"$HOME/.roam/local/daemon.log"
+      roam daemon >>"$HOME/.roam/local/daemon.log" 2>&1
+      code=$?
+      echo "$(date -u +%FT%TZ) roam daemon exited $code" >>"$E2E/daemon-exits"
+      echo "$(date -u +%FT%TZ) roam daemon exited $code" >>"$HOME/.roam/local/daemon.log"
+    fi
+    sleep 0.5
+  done
+}
+
+syncthing_loop &
+daemon_loop &
+
+# One-time options, through the REST API, once Syncthing answers.
+if [ ! -f "$E2E/syncthing-configured" ]; then
+  for _ in $(seq 1 120); do
+    st-api get /rest/noauth/health >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+  st-api patch /rest/config/options '{
+      "globalAnnounceEnabled": false, "localAnnounceEnabled": true,
+      "relaysEnabled": false, "natEnabled": false,
+      "urAccepted": -1, "autoUpgradeIntervalH": 0, "crashReportingEnabled": false,
+      "listenAddresses": ["tcp://0.0.0.0:22000"]
+    }' >>"$E2E/syncthing-configure.log" 2>&1 \
+    && touch "$E2E/syncthing-configured"
+fi
+touch "$E2E/ready"
+wait

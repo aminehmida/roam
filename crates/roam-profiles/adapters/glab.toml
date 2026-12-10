@@ -1,0 +1,9 @@
+[tool.glab]
+binary       = "glab"
+env          = { GLAB_CONFIG_DIR = "{home}" }
+default_home = "~/.config/glab-cli"
+sync         = ["aliases.yml"]
+secret       = ["config.yml"]         # holds tokens when no keyring is used
+cache        = ["config.lock", "recover"]
+login        = "glab auth login"
+check        = "glab auth status"
