@@ -89,8 +89,14 @@ SSH, say): `loginctl enable-linger`. Without a systemd user session (most
 containers, WSL without systemd), `roam setup` says so: run `roam daemon`
 under your own supervisor.
 
-To upgrade with Homebrew: `brew upgrade roam`. The service picks up the new
-binary when it restarts: `roam setup` again, or log out and in.
+To upgrade with Homebrew, upgrade, then restart the service so it runs the
+new binary:
+
+```sh
+brew upgrade roam
+launchctl kickstart -k gui/$(id -u)/dev.roam.daemon   # macOS
+systemctl --user restart dev.roam.daemon              # Linux
+```
 
 ## Quick start
 
