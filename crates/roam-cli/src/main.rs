@@ -57,7 +57,7 @@ Set up a folder
   use <tool> [--inherit F…] [--home P] [--profile N]
                                its own login and settings for a tool
   unuse <tool>                 back to your usual config for that tool
-  login <tool>                 log in with this folder's profile
+  login <tool> [args…]         log in with this folder's profile
   share <machine>              also sync this folder with a machine
   unshare <machine>            stop syncing with a machine (it keeps its copy)
   exclude <path>               keep a path on each machine: it stops syncing

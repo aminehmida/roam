@@ -123,7 +123,7 @@ impl ToolTable {
 /// Give a context its own profile for a tool.
 ///
 /// Running it again replaces `home`, `inherit` and `profile` with the new
-/// options and keeps `sync` and `sync_secrets`. The profile folder is
+/// options and keeps `sync`, `sync_secrets` and `login_args`. The profile folder is
 /// created if missing. When the options point the tool at a different
 /// folder, the old one stays where it is and is reported.
 pub fn use_tool(
@@ -143,6 +143,10 @@ pub fn use_tool(
         profile: options.profile.clone(),
         sync: old.as_ref().and_then(|d| d.sync),
         sync_secrets: old.as_ref().is_some_and(|d| d.sync_secrets),
+        login_args: old
+            .as_ref()
+            .map(|d| d.login_args.clone())
+            .unwrap_or_default(),
     };
     let home = decl_home(context_root, kind, tool, &decl, layout)?;
     // A hand-edited declaration may be invalid; then there is no old home.
@@ -206,6 +210,27 @@ pub fn use_tool(
         links,
         adapter_known: adapter.is_some(),
     })
+}
+
+/// Save the arguments `roam login <tool>` adds to the tool's login, in the
+/// declaration of `tool` in this context. Returns whether the file changed;
+/// `Ok(false)` too when the context doesn't declare the tool.
+pub fn save_login_args(
+    context_root: &Path,
+    tool: &str,
+    args: &[String],
+    layout: &Layout,
+) -> Result<bool> {
+    let mut table = ToolTable::load(context_root, layout)?;
+    let Some(decl) = table.tools().get_mut(tool) else {
+        return Ok(false);
+    };
+    if decl.login_args == args {
+        return Ok(false);
+    }
+    decl.login_args = args.to_vec();
+    table.save()?;
+    Ok(true)
 }
 
 /// Go back to the default (or the parent context's) profile for a tool: the

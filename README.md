@@ -55,7 +55,7 @@ The Linux builds are static and run on any distribution. Check the archive
 against its `.sha256` file and put `roam` on your `PATH`, for example:
 
 ```sh
-v=0.1.0 target=aarch64-apple-darwin
+v=0.1.1 target=aarch64-apple-darwin
 curl -fsSLO "https://github.com/aminehmida/roam/releases/download/v$v/roam-$v-$target.tar.gz"
 curl -fsSL "https://github.com/aminehmida/roam/releases/download/v$v/roam-$v-$target.tar.gz.sha256" | shasum -a 256 -c
 tar -xzf "roam-$v-$target.tar.gz"

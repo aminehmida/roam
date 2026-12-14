@@ -12,7 +12,8 @@ fn resolves_from_disk() {
     let layout = Layout::under(&home);
     layout.set_machine_name("laptop").unwrap();
 
-    // A user adapter, and a context that uses it and a built-in one.
+    // A user adapter that replaces a built-in one, and a context that uses
+    // it and a built-in one.
     let kubectl = adapter::user_adapter_path("kubectl", &layout).unwrap();
     std::fs::create_dir_all(kubectl.parent().unwrap()).unwrap();
     std::fs::write(
@@ -28,7 +29,10 @@ fn resolves_from_disk() {
     let dir = acme.join("api/src");
     std::fs::create_dir_all(&dir).unwrap();
 
-    assert!(Registry::load(&layout).unwrap().get("kubectl").is_some());
+    assert!(matches!(
+        Registry::load(&layout).unwrap().source("kubectl"),
+        Some(adapter::AdapterSource::User(_))
+    ));
 
     let none = Overrides::default();
     let gh = resolve::resolve_dir("gh", &dir, &none, &layout).unwrap();

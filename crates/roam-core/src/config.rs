@@ -82,6 +82,10 @@ pub struct ToolDecl {
     /// Opt in to syncing credential files.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sync_secrets: bool,
+    /// Arguments `roam login <tool>` adds to the tool's login, saved by the
+    /// last `roam login <tool> <args…>`: the server, for `argocd login`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub login_args: Vec<String>,
 }
 
 /// Read a TOML file. A missing file is `Ok(None)`.

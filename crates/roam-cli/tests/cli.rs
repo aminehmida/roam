@@ -332,38 +332,139 @@ fn hook_prints_the_script() {
 #[test]
 fn adapter_new_check_ls() {
     let env = Env::new();
-    let out = env.ok(&env.home, &["adapter", "new", "kubectl"]);
+    let out = env.ok(&env.home, &["adapter", "new", "k9s"]);
+    assert!(out.contains("✓ created ~/.roam/adapters/k9s.toml"), "{out}");
     assert!(
-        out.contains("✓ created ~/.roam/adapters/kubectl.toml"),
-        "{out}"
-    );
-    assert!(
-        !env.run(&env.home, &["adapter", "new", "kubectl"])
+        !env.run(&env.home, &["adapter", "new", "k9s"])
             .status
             .success()
     );
 
-    let file = env.home.join(".roam/adapters/kubectl.toml");
+    let file = env.home.join(".roam/adapters/k9s.toml");
     std::fs::write(
         &file,
-        "[tool.kubectl]\nenv = { KUBECONFIG = \"{home}/config\" }\nsecret = [\"config\"]\n",
+        "[tool.k9s]\nenv = { K9S_CONFIG_DIR = \"{home}\" }\nsecret = [\"config\"]\n",
     )
     .unwrap();
-    let out = env.ok(&env.home, &["adapter", "check", "kubectl"]);
-    assert_eq!(out, "✓ kubectl: env KUBECONFIG · secret: config\n");
+    let out = env.ok(&env.home, &["adapter", "check", "k9s"]);
+    assert_eq!(out, "✓ k9s: env K9S_CONFIG_DIR · secret: config\n");
     assert!(
         env.ok(&env.home, &["adapter", "ls"])
-            .contains("~/.roam/adapters/kubectl.toml")
+            .contains("~/.roam/adapters/k9s.toml")
     );
     assert!(
         env.ok(&env.home, &["adapter", "check", "gh"])
             .contains("(built-in)")
     );
 
-    std::fs::write(&file, "[tool.kubectl]\nenv = { KUBECONFIG = \"{nope}\" }\n").unwrap();
+    std::fs::write(&file, "[tool.k9s]\nenv = { K9S_CONFIG_DIR = \"{nope}\" }\n").unwrap();
     let out = env.run(&env.home, &["adapter", "check"]);
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("✗ kubectl"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("✗ k9s"));
+}
+
+/// Argo CD's login needs the server: `roam login argocd <server> …` hands
+/// what follows the tool to `argocd login`, with the folder's profile.
+#[test]
+fn login_hands_its_arguments_to_the_tool() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::named("laptop");
+    let work = env.dir("src/work");
+    env.ok(&work, &["init"]);
+    let out = env.ok(&work, &["use", "argocd"]);
+    assert!(out.contains("~/src/work/.roam/argocd"), "{out}");
+
+    let bin = env.dir("bin");
+    let fake = bin.join("argocd");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\necho \"config=$ARGOCD_CONFIG_DIR args=$*\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+
+    let login = |args: &[&str]| {
+        let out = env.cmd(&work, args).env("PATH", &path).output().unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let out = login(&[
+        "login",
+        "argocd",
+        "argocd.example.com",
+        "--sso",
+        "--grpc-web",
+    ]);
+    assert!(
+        out.contains("→ argocd login argocd.example.com --sso --grpc-web (profile:"),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!(
+            "config={} args=login argocd.example.com --sso --grpc-web",
+            work.join(".roam/argocd").display()
+        )),
+        "{out}"
+    );
+    assert!(
+        out.contains("saved: next time, roam login argocd is enough"),
+        "{out}"
+    );
+    let toml = std::fs::read_to_string(work.join(".roam/roam.toml")).unwrap();
+    let saved: toml::Value = toml::from_str(&toml).unwrap();
+    assert_eq!(
+        saved["tools"]["argocd"]["login_args"],
+        toml::Value::try_from(["argocd.example.com", "--sso", "--grpc-web"]).unwrap(),
+        "{toml}"
+    );
+
+    // Without arguments, the saved ones; saying them again saves nothing.
+    let out = login(&["login", "argocd"]);
+    assert!(
+        out.contains("args=login argocd.example.com --sso --grpc-web\n"),
+        "{out}"
+    );
+    let out = login(&[
+        "login",
+        "argocd",
+        "argocd.example.com",
+        "--sso",
+        "--grpc-web",
+    ]);
+    assert!(!out.contains("saved"), "{out}");
+    // `roam use` again keeps them.
+    env.ok(&work, &["use", "argocd"]);
+    let out = login(&["login", "argocd"]);
+    assert!(out.contains("args=login argocd.example.com"), "{out}");
+
+    // --yes stays roam's; after -- it is the tool's. New arguments replace
+    // the saved ones.
+    let out = login(&["login", "argocd", "--yes", "srv"]);
+    assert!(out.contains("args=login srv\n"), "{out}");
+    let out = login(&["login", "argocd", "--", "srv", "-y"]);
+    assert!(out.contains("args=login srv -y\n"), "{out}");
+    let out = login(&["login", "argocd"]);
+    assert!(out.contains("args=login srv -y\n"), "{out}");
+
+    // A password never lands in roam.toml, which syncs.
+    let out = login(&["login", "argocd", "srv", "--password", "hunter2"]);
+    assert!(
+        out.contains("not saved: the arguments look like they carry a secret"),
+        "{out}"
+    );
+    let toml = std::fs::read_to_string(work.join(".roam/roam.toml")).unwrap();
+    assert!(!toml.contains("hunter2"), "{toml}");
+
+    // Outside every declaration nothing is saved.
+    let elsewhere = env.dir("src/other");
+    let out = env
+        .cmd(&elsewhere, &["login", "argocd", "x"])
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("saved"));
+    assert!(!env.home.join(".roam/roam.toml").exists());
 }
 
 /// Found on a real machine: `roam conflicts diff 4 | head` panicked with

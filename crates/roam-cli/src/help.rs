@@ -84,8 +84,8 @@ Examples
 roam use <tool> [--inherit FILE…] [--home PATH] [--profile NAME]
 
 Give this folder its own login and settings for a tool (gh, aws, claude,
-codex, git, glab, …). In here the tool uses them instead of your usual
-config; everywhere else nothing changes.
+codex, git, glab, kubectl, argocd, helm, …). In here the tool uses them
+instead of your usual config; everywhere else nothing changes.
 
 So a work folder can use your work GitHub, AWS or Claude account and a
 personal one yours, with no switching by hand. Settings sync to your other
@@ -129,10 +129,14 @@ Example
     (
         "login",
         "\
-roam login <tool> [--yes]
+roam login <tool> [--yes] [args…]
 
 Log in to a tool with this folder's profile: runs the tool's own login
 (gh auth login, claude auth login, aws configure, …) pointed at it.
+Arguments after the tool go to its login, such as the server to log in
+to; put -- before them if one is -y or --yes. roam saves them in the
+folder's roam.toml, so next time, on any machine, roam login <tool> alone
+is enough.
 
 Logins never sync between machines, so run it once on each machine for
 each folder with its own profile. roam doctor shows where one is missing.
@@ -144,6 +148,7 @@ Options
 Examples
   roam login gh
   roam login aws
+  roam login argocd argocd.example.com --sso --grpc-web
 ",
     ),
     (

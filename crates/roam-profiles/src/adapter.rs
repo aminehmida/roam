@@ -13,12 +13,15 @@ use std::path::{Path, PathBuf};
 
 /// The built-in registry: `(file name, content)`.
 const BUILT_IN: &[(&str, &str)] = &[
+    ("argocd.toml", include_str!("../adapters/argocd.toml")),
     ("aws.toml", include_str!("../adapters/aws.toml")),
     ("claude.toml", include_str!("../adapters/claude.toml")),
     ("codex.toml", include_str!("../adapters/codex.toml")),
     ("gh.toml", include_str!("../adapters/gh.toml")),
     ("git.toml", include_str!("../adapters/git.toml")),
     ("glab.toml", include_str!("../adapters/glab.toml")),
+    ("helm.toml", include_str!("../adapters/helm.toml")),
+    ("kubectl.toml", include_str!("../adapters/kubectl.toml")),
 ];
 
 /// Variables an adapter may use in `env`, `login` and `check`.
@@ -655,7 +658,12 @@ mod tests {
         let registry = Registry::built_in();
         assert!(registry.problems.is_empty(), "{:?}", registry.problems);
         let tools: Vec<&str> = registry.tools().collect();
-        assert_eq!(tools, ["aws", "claude", "codex", "gh", "git", "glab"]);
+        assert_eq!(
+            tools,
+            [
+                "argocd", "aws", "claude", "codex", "gh", "git", "glab", "helm", "kubectl"
+            ]
+        );
         for (_, text) in BUILT_IN {
             let (_, issues) = check_text(text);
             assert!(issues.is_empty(), "{issues:?}");
@@ -678,6 +686,18 @@ mod tests {
             Some(PathBuf::from("/home/u/.claude"))
         );
         assert!(registry.env_names().contains("AWS_SHARED_CREDENTIALS_FILE"));
+        assert_eq!(
+            registry.get("argocd").unwrap().env["ARGOCD_CONFIG_DIR"],
+            "{home}"
+        );
+        assert_eq!(
+            registry.get("kubectl").unwrap().env["KUBECONFIG"],
+            "{home}/config"
+        );
+        // A file that holds both settings and tokens is a secret: it never syncs.
+        assert_eq!(registry.get("argocd").unwrap().sync, Vec::<String>::new());
+        assert_eq!(registry.get("kubectl").unwrap().secret, ["config"]);
+        assert_eq!(registry.get("helm").unwrap().default_home, None);
     }
 
     #[test]
@@ -685,7 +705,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("gh.toml"),
-            "[tool.gh]\nenv = { GH_CONFIG_DIR = \"{home}/x\" }\n[tool.kubectl]\nenv = { KUBECONFIG = \"{home}/config\" }\nplugin = \"roam-plugin-k\"\n",
+            "[tool.gh]\nenv = { GH_CONFIG_DIR = \"{home}/x\" }\n[tool.k9s]\nenv = { K9S_CONFIG_DIR = \"{home}\" }\nplugin = \"roam-plugin-k\"\n",
         )
         .unwrap();
         std::fs::write(dir.path().join("broken.toml"), "[tool.x\n").unwrap();
@@ -698,14 +718,14 @@ mod tests {
         ));
         assert_eq!(registry.source("glab"), Some(&AdapterSource::BuiltIn));
         assert_eq!(
-            registry.get("kubectl").unwrap().plugin.as_deref(),
+            registry.get("k9s").unwrap().plugin.as_deref(),
             Some("roam-plugin-k")
         );
         assert_eq!(registry.problems.len(), 1);
         assert!(registry.problems[0].path.ends_with("broken.toml"));
 
         let missing = Registry::load_from(&dir.path().join("nope")).unwrap();
-        assert_eq!(missing.tools().count(), 6);
+        assert_eq!(missing.tools().count(), 9);
     }
 
     #[test]
@@ -770,13 +790,13 @@ mod tests {
 
     #[test]
     fn template_is_a_valid_adapter() {
-        let text = template("kubectl").unwrap();
+        let text = template("k9s").unwrap();
         let (adapters, issues) = check_text(&text);
         assert_eq!(adapters.len(), 1);
-        assert_eq!(adapters[0].name, "kubectl");
-        assert!(adapters[0].env.contains_key("KUBECTL_CONFIG_DIR"));
+        assert_eq!(adapters[0].name, "k9s");
+        assert!(adapters[0].env.contains_key("K9S_CONFIG_DIR"));
         assert!(issues.is_empty(), "{issues:?}");
         assert!(template("a/b").is_err());
-        assert_eq!(adapters[0].summary(), "env KUBECTL_CONFIG_DIR");
+        assert_eq!(adapters[0].summary(), "env K9S_CONFIG_DIR");
     }
 }

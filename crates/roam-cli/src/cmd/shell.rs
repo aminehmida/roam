@@ -10,6 +10,7 @@ use roam_profiles::adapter::{Vars, expand};
 use roam_profiles::env::{Environment, environment_for_chain};
 use roam_profiles::hook::{self, Shell};
 use roam_profiles::resolve::{Overrides, Source, resolve};
+use roam_profiles::wiring::save_login_args;
 use roam_profiles::{Registry, Resolved};
 use std::ffi::OsString;
 use std::path::Path;
@@ -336,12 +337,19 @@ pub fn exec(mut args: Args) -> Result {
     Err(util::exec(command, &program.to_string_lossy()))
 }
 
-/// `roam login <tool> [--yes]`: the tool's own login with this context's
-/// profile. In an SSH session it offers to unlock the login keychain first.
+/// `roam login <tool> [--yes] [args…]`: the tool's own login with this
+/// context's profile, with `args` added to it (`roam login argocd <server>`).
+/// The arguments are saved with the context's declaration, so the next
+/// `roam login <tool>`, on any machine, reuses them. In an SSH session it
+/// offers to unlock the login keychain first.
 pub fn login(mut args: Args) -> Result {
     let yes = args.flag(&["--yes", "-y"]);
     let tool = args.need("tool")?;
-    args.finish()?;
+    let given: Vec<String> = args
+        .rest_raw()
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     let here = Here::load()?;
     let overrides = Overrides::from_env()?;
     let resolved = here.resolve(&tool, &overrides)?;
@@ -359,6 +367,22 @@ pub fn login(mut args: Args) -> Result {
         .or_else(|| adapter.default_home(&here.layout.home))
         .unwrap_or_else(|| here.layout.home.clone());
     let ctx = resolved.context.clone().unwrap_or_else(|| here.dir.clone());
+    // The declaration the arguments belong to: a context's, or `[defaults]`.
+    let owner = match resolved.source {
+        Source::Context => resolved.context.clone(),
+        Source::Default if resolved.decl.is_some() => Some(here.layout.home.clone()),
+        _ => None,
+    };
+    let saved = resolved
+        .decl
+        .as_ref()
+        .map(|d| d.login_args.clone())
+        .unwrap_or_default();
+    let extra = if given.is_empty() {
+        saved
+    } else {
+        given.clone()
+    };
     let line = expand(
         template,
         &Vars {
@@ -383,10 +407,39 @@ pub fn login(mut args: Args) -> Result {
     .split_once(" → ")
     .map(|(_, p)| p.to_string())
     .unwrap_or_default();
-    say!("→ {line} (profile: {profile})");
+    let shown: Vec<&str> = std::iter::once(line.as_str())
+        .chain(extra.iter().map(String::as_str))
+        .collect();
+    say!("→ {} (profile: {profile})", shown.join(" "));
+    if !given.is_empty() && looks_secret(&given) {
+        say!(
+            "{}",
+            crate::style::dim("  not saved: the arguments look like they carry a secret")
+        );
+    } else if !given.is_empty()
+        && let Some(owner) = &owner
+        && save_login_args(owner, &tool, &given, &here.layout)?
+    {
+        say!(
+            "{}",
+            crate::style::dim(&format!("  saved: next time, roam login {tool} is enough"))
+        );
+    }
     let mut command = here.command(&OsString::from(program), &overrides)?;
     command.args(rest);
+    command.args(extra);
     Err(util::exec(command, program))
+}
+
+/// Whether login arguments may carry a credential (`--password x`,
+/// `--auth-token=x`, `-p x`). Those stay out of `roam.toml`, which syncs.
+fn looks_secret(args: &[String]) -> bool {
+    const WORDS: &[&str] = &["pass", "token", "secret", "key", "credential", "auth"];
+    args.iter().any(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        let option = lower.split('=').next().unwrap_or_default();
+        (option.starts_with("--") && WORDS.iter().any(|w| option.contains(w))) || option == "-p"
+    })
 }
 
 /// In an SSH session the login keychain is locked and tools fall back to
@@ -415,5 +468,25 @@ fn offer_keychain_unlock(layout: &Layout, yes: bool) {
             Err(e) => say!("⚠ {}: {e}", cmd.program),
         },
         Err(e) => say!("⚠ {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn login_arguments_with_a_secret_are_recognised() {
+        let words = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!looks_secret(&words(&[
+            "argocd.example.com",
+            "--sso",
+            "--grpc-web"
+        ])));
+        assert!(!looks_secret(&words(&["registry.example.com", "-u", "me"])));
+        assert!(looks_secret(&words(&["srv", "--password", "x"])));
+        assert!(looks_secret(&words(&["srv", "--auth-token=x"])));
+        assert!(looks_secret(&words(&["srv", "-p", "x"])));
+        assert!(looks_secret(&words(&["srv", "--PASSWORD-stdin"])));
     }
 }

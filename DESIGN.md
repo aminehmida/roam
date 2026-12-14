@@ -178,6 +178,7 @@ Options for each tool:
 | `profile` | Use the named profile `~/.roam/profiles/<tool>/<name>` instead of one in the folder. Can't be combined with `home`. |
 | `sync` | `false` keeps the whole profile on the machine, agent sessions included. |
 | `sync_secrets` | Opt in to syncing credential files between your machines. Off by default. Cache files still never sync. |
+| `login_args` | Arguments `roam login <tool>` adds to the tool's login, such as the server for `argocd login`. `roam login <tool> <args…>` saves them; a bare `roam login <tool>` reuses them, on every machine the folder syncs to. |
 
 `machines` empty or missing means this machine only; `roam init` writes an empty file. Only the outermost context's `machines` counts: a nested context travels with its sync root and can only be excluded, not placed on other machines. `roam use` has no flag for `sync` or `sync_secrets`; edit the file.
 
@@ -202,7 +203,7 @@ ROAM_AS="claude=default,glab=personal" make deploy
   - `cache`: never synced (locks, runtime files).
 
   Files the adapter doesn't list stay on the machine, and so does the whole profile of a tool that has no adapter.
-- **Logins.** Credentials stay in the OS credential store wherever the tool supports it (macOS Keychain, libsecret). `roam login <tool>` runs the tool's own login with the context's profile, so each machine logs in once per context, and `roam doctor` shows where a login is missing.
+- **Logins.** Credentials stay in the OS credential store wherever the tool supports it (macOS Keychain, libsecret). `roam login <tool> [args…]` runs the tool's own login with the context's profile, adding any arguments (the server, for `argocd login`) and saving them as the declaration's `login_args` for next time, so each machine logs in once per context, and `roam doctor` shows where a login is missing.
 - **SSH on macOS.** The login keychain is locked in SSH sessions, and some tools then fall back to plain-text credential files inside the profile. `roam login` offers to unlock the keychain first; `run`, `exec` and the shell hook don't in v0.1. `roam doctor` flags token-looking values it finds in profiles, without printing them.
 - **Stable paths.** Some tools key stored logins by the profile path; on macOS, Claude Code's keychain item name includes a hash of its config directory. Moving such a profile means logging in again, so roam never moves a profile: `roam use --home` and `roam unuse` leave the old folder where it is and say so. The one exception is an empty folder under `.roam/` that `roam use` made: `roam unuse` removes it, since it holds no login.
 - **Inherit.** `inherit` symlinks selected files from the default profile, so shared settings live in one place. roam never replaces an existing file with a link.
@@ -430,7 +431,7 @@ roam sends a JSON request on stdin (`merge`, `install-hooks`, `login-check`, `li
 
 ### 16.3 Built in (Rust)
 
-Only the core: the Claude Code hooks, status line and transcript merge, the session index, and git wiring. Shell history is planned. The six adapters of v0.1 are TOML files compiled into the binary.
+Only the core: the Claude Code hooks, status line and transcript merge, the session index, and git wiring. Shell history is planned. The nine adapters of v0.1 are TOML files compiled into the binary.
 
 ## 17. Initial adapters
 
@@ -442,11 +443,14 @@ Only the core: the Claude Code hooks, status line and transcript merge, the sess
 | git | `includeIf` | identity file (`config`) | none | none |
 | claude | `CLAUDE_CONFIG_DIR` | `settings.json`, `CLAUDE.md`, `skills/`, `agents/`, `commands/`, `plans/`; as state: `projects/`, `file-history/` | credentials (keychain or `.credentials.json`), runtime folders (`statsig/`, `shell-snapshots/`, `session-env/`, `ide/`, `debug/`, `telemetry/`), lock files | `projects/<cwd-slug>/*.jsonl` · `claude --resume {id}` · tree merge |
 | codex | `CODEX_HOME` | `config.toml`, `AGENTS.md`; as state: `sessions/` | `auth.json` | `sessions/YYYY/MM/DD/rollout-*.jsonl` · `codex resume {id}` · newest wins |
+| kubectl | `KUBECONFIG` (`{home}/config`) | none | `config` (clusters and credentials in one file) | none |
+| helm | `HELM_CONFIG_HOME` | `repositories.yaml` | `registry/` (OCI logins) | none |
+| argocd | `ARGOCD_CONFIG_DIR` | none | `config` (servers and tokens in one file) | none |
 | gemini *(v0.2)* | none known yet (to verify) | to define | OAuth credentials | `tmp/<project-hash>/chats/` · `gemini --resume {id}` |
 
-Known gaps: the aws variables don't move the SSO cache, so a context's aws profile shares it with the default. The Codex transcript parsing hasn't been checked against a real Codex.
+Known gaps: the aws variables don't move the SSO cache, so a context's aws profile shares it with the default. kubectl keeps its discovery cache in `~/.kube/cache` whatever `KUBECONFIG` says. helm's caches and plugins stay in their usual place, and helm has no `default_home`: its own differs by OS. `argocd login` and `helm registry login` need the server, so it follows the tool once: `roam login argocd <server> --sso`; roam saves it, and later a bare `roam login argocd` is enough. The Codex transcript parsing hasn't been checked against a real Codex.
 
-Next candidates: kubectl (`KUBECONFIG`), gcloud (`CLOUDSDK_CONFIG`), docker (`DOCKER_CONFIG`), terraform (`TF_CLI_CONFIG_FILE`), npm (`NPM_CONFIG_USERCONFIG`), Azure CLI (`AZURE_CONFIG_DIR`). Agents that keep sessions in a live SQLite database need an adapter mode that syncs only while the agent is closed.
+Next candidates: gcloud (`CLOUDSDK_CONFIG`), Azure CLI (`AZURE_CONFIG_DIR`), npm (`NPM_CONFIG_USERCONFIG`). Harder: docker (`DOCKER_CONFIG` also moves `cli-plugins/`, so Docker Desktop's `compose` and `buildx` disappear) and terraform (`terraform login` writes to `~/.terraform.d` whatever `TF_CLI_CONFIG_FILE` says). Agents that keep sessions in a live SQLite database need an adapter mode that syncs only while the agent is closed.
 
 ## 18. CLI
 
@@ -457,7 +461,7 @@ Next candidates: kubectl (`KUBECONFIG`), gcloud (`CLOUDSDK_CONFIG`), docker (`DO
 | `roam init` | Make the current folder a context, on this machine only until shared. |
 | `roam adopt <dir> [--yes]` | Import an existing setup: environment variables from mise or direnv, `includeIf` rules and symlinks. |
 | `roam use <tool> [--inherit F…] [--home P] [--profile N]` · `roam unuse <tool>` | Give this context its own profile for a tool, or go back to the default. In `$HOME` it edits `[defaults]`. A tool without an adapter is refused, with the closest known name, and nothing is written: the declaration would do nothing. |
-| `roam login <tool>` | Log in with this context's profile. |
+| `roam login <tool> [args…]` | Log in with this context's profile; arguments go to the tool's login. |
 | `roam which <tool>` · `roam env [--export]` | Show which profile applies here and why; show the environment. |
 | `roam run [--as tool=profile] <tool> …` · `roam exec -- <cmd>` | Run with this context's profiles. |
 | `roam share <machine>` · `roam unshare <machine>` · `roam exclude <path>` | Choose where a folder lives. |
@@ -583,7 +587,7 @@ Specific to v0.1:
 - Attach to an existing Syncthing; control folder and reconciler.
 - Contexts: workspaces and repos, nesting, defaults and overrides; `roam adopt`.
 - Wiring: shell hook, mise, git `includeIf`, `run` and `exec`.
-- Adapters: claude (full), codex, gh, glab, aws and git.
+- Adapters: claude (full), codex, gh, glab, aws, git, kubectl, helm and argocd.
 - Sync defaults, `status`, `log`, `handoff`, `doctor` and the conflict resolvers.
 - Flush before sleep and reconnect on wake.
 - Claude Code hooks: stale-session guard, status line, session start.

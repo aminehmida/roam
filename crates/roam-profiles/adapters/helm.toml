@@ -1,0 +1,9 @@
+# No default_home: helm's own differs by OS (~/Library/Preferences/helm on
+# macOS, ~/.config/helm on Linux). Registry logins take the host:
+#   roam login helm registry.example.com
+[tool.helm]
+binary = "helm"
+env    = { HELM_CONFIG_HOME = "{home}" }
+sync   = ["repositories.yaml"]
+secret = ["registry/"]                # OCI registry logins
+login  = "helm registry login"

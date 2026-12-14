@@ -1,0 +1,10 @@
+# One file holds the servers and the login tokens, so nothing syncs: each
+# machine logs in once. The server is an argument, saved after the first:
+#   roam login argocd argocd.example.com --sso --grpc-web
+[tool.argocd]
+binary       = "argocd"
+env          = { ARGOCD_CONFIG_DIR = "{home}" }
+default_home = "~/.config/argocd"
+secret       = ["config"]
+login        = "argocd login"
+check        = "argocd app list -o name"   # fails once the token has expired

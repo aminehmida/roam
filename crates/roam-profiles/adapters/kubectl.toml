@@ -1,0 +1,9 @@
+# A kubeconfig holds the clusters and their credentials together, so it
+# stays on each machine. It usually comes from the cloud CLI
+# (aws eks update-kubeconfig …), which writes to KUBECONFIG.
+[tool.kubectl]
+binary       = "kubectl"
+env          = { KUBECONFIG = "{home}/config" }
+default_home = "~/.kube"
+secret       = ["config"]
+check        = "kubectl config current-context"

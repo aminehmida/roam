@@ -443,17 +443,15 @@ pub(crate) mod tests {
     #[test]
     fn resolve_all_covers_adapters_declared_and_overridden_tools() {
         let mut chain = sample_chain();
-        chain[1]
-            .config
-            .tools
-            .insert("kubectl".into(), decl(None, None));
+        chain[1].config.tools.insert("k9s".into(), decl(None, None));
         let overrides = Overrides::parse("npm=work").unwrap();
         let all = resolve_all(&chain, &Registry::built_in(), &overrides, &layout()).unwrap();
         let tools: Vec<&str> = all.iter().map(|r| r.tool.as_str()).collect();
         assert_eq!(
             tools,
             [
-                "aws", "claude", "codex", "gh", "git", "glab", "kubectl", "npm"
+                "argocd", "aws", "claude", "codex", "gh", "git", "glab", "helm", "k9s", "kubectl",
+                "npm"
             ]
         );
     }
